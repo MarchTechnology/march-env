@@ -1,5 +1,15 @@
 # MILESTONE
 
+## 0.2.0 — Secure scrypt verifier rotation
+
+Status: **source qualification PASS; live adoption pending**.
+
+- [x] Backward-compatible rotate-scrypt command: hidden confirmation, private stdin derivation, fresh salt, existing verifier guard and strict readback.
+- [x] Six isolated synthetic Selector tests pass, covering scrypt compatibility, input and config guards, one write, explicit restart control, no plaintext or verifier output, and no restart after write/readback failure.
+- [x] Bash syntax and changed version acceptance pass.
+- [ ] Qualify live installation and actual rotation only when required and separately authorized. No live secret was changed solely to test the command. Previously accepted CLI paths are unchanged.
+- The earlier unmerged replace-key v0.2.0 candidate is superseded for Dialysate Monitor; this implementation retains the scrypt verifier.
+
 ## 0.1.0 — Public Distribution
 
 Status: **COMPLETE**

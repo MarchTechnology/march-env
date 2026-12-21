@@ -11,6 +11,7 @@ CLI untuk mengelola **Environment Variables aplikasi Node.js di cPanel/CloudLinu
 - Mengecek apakah sebuah variable tersedia.
 - Menambah atau mengubah satu variable melalui hidden prompt atau value langsung pada command.
 - Menambah atau mengubah beberapa variable sekaligus.
+- Rotasi verifier password scrypt-v1 dengan hidden prompt, tanpa menyimpan password langsung.
 - Menghapus satu atau beberapa variable.
 - Menyalin satu atau beberapa variable antar aplikasi tanpa menampilkan nilainya.
 - Restart aplikasi secara eksplisit.
@@ -75,7 +76,7 @@ march-env --help
 Output versi saat ini:
 
 ```text
-march-env 0.1.0
+march-env 0.2.0
 ```
 
 Jika `~/.local/bin` belum ada di `PATH`:
@@ -213,7 +214,7 @@ march-env version
 Ketiganya menghasilkan:
 
 ```text
-march-env 0.1.0
+march-env 0.2.0
 ```
 
 Aturan bump:
@@ -327,6 +328,26 @@ march-env set payments SERVICE_TOKEN --no-restart
 `--no-restart` berarti `march-env` tidak menjalankan operasi `cloudlinux-selector restart` setelah update.
 
 > Catatan: perilaku internal CloudLinux saat menjalankan `set --env-vars` tetap ditentukan oleh versi dan konfigurasi CloudLinux yang digunakan. Opsi ini hanya menjamin bahwa `march-env` tidak melakukan restart eksplisit.
+
+### Rotasi password scrypt-v1
+
+Untuk aplikasi yang sudah menggunakan verifier dengan format scrypt-v1 (misalnya Dialysate Monitor), cukup jalankan:
+
+```bash
+march-env rotate-scrypt dialysatemonitor DM_M6_SETTINGS_PASSWORD_HASH
+```
+
+Masukkan password baru dua kali pada hidden prompt. Password 8–64 karakter ASCII printable tanpa spasi; gunakan password kuat dan unik (disarankan minimal 20 karakter), berbeda dari secret lain. Tidak menerima password sebagai positional argument. Key tujuan harus sudah berisi verifier scrypt-v1 yang valid, agar kesalahan nama key atau konfigurasi tidak menyebabkan pemasangan credential baru tanpa sengaja.
+
+Tool menghasilkan salt acak 16 byte dan derived key 32 byte memakai scrypt N=32768, r=8, p=3, maxmem=64 MiB. Format hasil: scrypt-v1:<salt hex>:<derived key hex>. Password diproses melalui pipe lokal ke proses derivasi, tanpa output, argument, export plaintext atau file sementara. Hanya verifier diteruskan ke mekanisme Selector. Readback memeriksa key tujuan dan semua variable lain, jumlah key dan identitas aplikasi. Tidak ada restart eksplisit bila penulisan atau verifikasi gagal.
+
+Perintah default melakukan satu restart eksplisit setelah readback cocok. Jika perilaku restart otomatis Selector belum terbukti, gunakan `--no-restart`, periksa keadaan aplikasi/restart marker, lalu lakukan paling banyak satu restart terkoordinasi bila diperlukan. Jangan menjalankan operasi berulang otomatis. Pertahankan backup verifier dan konfigurasi sebelumnya secara privat sebelum rotasi, dan verifikasi login/logout setelahnya. Command tidak mengubah username atau key CSRF. Jangan merotasi credential yang masih valid hanya untuk menguji command.
+
+```bash
+node --test scripts/rotate-scrypt.test.cjs
+```
+
+Pengujian menggunakan fixture Selector sintetis, bukan aplikasi atau konfigurasi produksi.
 
 ### Batch set
 
@@ -565,6 +586,7 @@ march-env has <app> <KEY>
 march-env set <app> <KEY> [VALUE] [--restart|--no-restart]
 
 march-env set-many <app> <KEY> [KEY ...] [--restart|--no-restart]
+march-env rotate-scrypt <app> <KEY> [--restart|--no-restart]
 
 march-env unset <app> <KEY> [--restart|--no-restart]
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-MARCH_ENV_VERSION='0.1.0'
+MARCH_ENV_VERSION='0.2.0'
 
 cleanup() {
   local name
@@ -24,6 +24,7 @@ Usage:
 
   march-env set <app> <KEY> [VALUE] [--restart|--no-restart]
   march-env set-many <app> <KEY> [KEY ...] [--restart|--no-restart]
+  march-env rotate-scrypt <app> <KEY> [--restart|--no-restart]
 
   march-env unset <app> <KEY> [--restart|--no-restart]
   march-env unset-many <app> <KEY> [KEY ...] [--restart|--no-restart]
@@ -202,7 +203,7 @@ case "$ACTION" in
     fi
     ;;
 
-  has|unset|copy)
+  has|unset|copy|rotate-scrypt)
     if (("${#KEYS[@]}" != 1)); then
       printf \
         'ERROR: %s requires exactly one KEY.\n' \
@@ -239,7 +240,7 @@ if [[ \
 ]]; then
   if [[ "$RESTART_MODE" != 'restart' ]]; then
     printf '%s\n' \
-      'ERROR: --no-restart is only valid for set/set-many/unset/unset-many/copy/copy-many.' \
+      'ERROR: --no-restart is only valid for set/set-many/unset/unset-many/copy/copy-many/rotate-scrypt.' \
       >&2
 
     exit 2
@@ -299,6 +300,55 @@ if [[ "$ACTION" == 'set' ]]; then
 
     unset value confirm
   fi
+elif [[ "$ACTION" == 'rotate-scrypt' ]]; then
+  set +x
+  unset value confirm verifier MARCH_ENV_VALUE_0
+  key="${KEYS[0]}"
+
+  if [[ ! "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+    printf '%s\n' 'ERROR: invalid environment variable name.' >&2
+    exit 2
+  fi
+
+  IFS= read -r -s -p "New password for ${APP}:${key}: " value
+  printf '\n'
+  IFS= read -r -s -p 'Confirm new password: ' confirm
+  printf '\n'
+
+  if [[ -z "$value" || "$value" != "$confirm" ]]; then
+    printf '%s\n' 'ERROR: empty or mismatched password. No changes were written.' >&2
+    exit 1
+  fi
+
+  # Only the salted verifier leaves this pipe; never pass the password as an
+  # argument or export it. Do not persist either value to a temporary file.
+  if ! verifier="$(
+    printf '%s' "$value" | node -e '
+      const fs = require("node:fs")
+      const { randomBytes, scryptSync } = require("node:crypto")
+      const password = fs.readFileSync(0)
+      if (password.length < 8 || password.length > 64 || password.some(byte => byte < 33 || byte > 126)) process.exit(2)
+      const salt = randomBytes(16)
+      const derived = scryptSync(password, salt, 32, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 })
+      password.fill(0)
+      process.stdout.write("scrypt-v1:" + salt.toString("hex") + ":" + derived.toString("hex"))
+    '
+  )"; then
+    unset value confirm verifier
+    printf '%s\n' 'ERROR: verifier generation failed. No changes were written.' >&2
+    exit 1
+  fi
+
+  unset value confirm
+
+  if [[ ! "$verifier" =~ ^scrypt-v1:[a-f0-9]{32}:[a-f0-9]{64}$ ]]; then
+    unset verifier
+    printf '%s\n' 'ERROR: invalid generated verifier. No changes were written.' >&2
+    exit 1
+  fi
+
+  export "MARCH_ENV_VALUE_0=$verifier"
+  unset verifier
 elif [[ "$ACTION" == 'set-many' ]]; then
   declare -A seen=()
 
@@ -838,6 +888,51 @@ if (
   process.exit(
     exists ? 0 : 3
   );
+}
+
+if (action === 'rotate-scrypt') {
+  const [key] = keys;
+  const before = { ...current.envVars };
+  const validVerifier = value => typeof value === 'string' &&
+    /^scrypt-v1:[a-f0-9]{32}:[a-f0-9]{64}$(?![\s\S])/.test(value);
+  const verifier = process.env.MARCH_ENV_VALUE_0;
+  delete process.env.MARCH_ENV_VALUE_0;
+
+  if (!Object.hasOwn(before, key) || !validVerifier(before[key])) {
+    failSafe('EXISTING_VERIFIER_REQUIRED', 'target must already contain a valid scrypt-v1 verifier; no changes were written.');
+  }
+
+  if (!validVerifier(verifier)) {
+    failSafe('INVALID_VERIFIER', 'new verifier is invalid; no changes were written.');
+  }
+
+  const desired = Object.fromEntries(Object.entries(before).map(([name, value]) =>
+    [name, name === key ? verifier : value]));
+
+  setEnvironment(app, desired);
+
+  const verified = loadApplication(app);
+  const after = verified.envVars;
+
+  if (verified.username !== current.username ||
+      verified.version !== current.version ||
+      verified.domain !== current.domain) {
+    failSafe('APP_IDENTITY_CHANGED', 'application identity changed; stop and reconcile.');
+  }
+
+  verifyPreserved(before, after, new Set([key]));
+
+  if (Object.keys(after).length !== Object.keys(desired).length ||
+      !Object.hasOwn(after, key) || after[key] !== verifier) {
+    failSafe('VERIFY_FAILED', 'verifier rotation did not match the intended map; stop and reconcile.');
+  }
+
+  if (restartMode === 'restart') {
+    restartApplication(app);
+  }
+
+  console.log(`OK: ${app} verifier rotated; verified; ${restartSuffix(restartMode)}`);
+  process.exit(0);
 }
 
 if (
