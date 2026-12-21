@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-MARCH_ENV_VERSION='0.1.0'
+MARCH_ENV_VERSION='0.2.0'
 
 cleanup() {
   local name
@@ -27,6 +27,7 @@ Usage:
 
   march-env unset <app> <KEY> [--restart|--no-restart]
   march-env unset-many <app> <KEY> [KEY ...] [--restart|--no-restart]
+  march-env replace-key <app> <NEW_KEY> <OLD_KEY> [OLD_KEY ...] [--restart|--no-restart]
 
   march-env copy <source-app> <target-app> <KEY> [--restart|--no-restart]
   march-env copy-many <source-app> <target-app> <KEY> [KEY ...] [--restart|--no-restart]
@@ -36,10 +37,11 @@ Usage:
 Restart policy:
   --restart
       Restart application after a successful change.
-      This is the default.
+      This is the default, except replace-key.
 
   --no-restart
       Do not explicitly restart application after the change.
+      This is the default for replace-key.
 
 Examples:
   march-env list payments
@@ -147,6 +149,9 @@ case "$ACTION" in
 esac
 
 RESTART_MODE='restart'
+if [[ "$ACTION" == 'replace-key' ]]; then
+  RESTART_MODE='no-restart'
+fi
 KEYS=()
 
 for arg in "$@"; do
@@ -214,6 +219,22 @@ case "$ACTION" in
     fi
     ;;
 
+  replace-key)
+    if (("${#KEYS[@]}" < 2)); then
+      printf '%s\n' 'ERROR: replace-key requires NEW_KEY and at least one OLD_KEY.' >&2
+      exit 2
+    fi
+
+    declare -A replacementSeen=()
+    for key in "${KEYS[@]}"; do
+      if [[ ! "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ || -n "${replacementSeen[$key]+x}" ]]; then
+        printf '%s\n' 'ERROR: invalid or duplicate replacement key.' >&2
+        exit 2
+      fi
+      replacementSeen[$key]=1
+    done
+    ;;
+
   set-many|unset-many|copy-many)
     if (("${#KEYS[@]}" < 1)); then
       printf \
@@ -239,7 +260,7 @@ if [[ \
 ]]; then
   if [[ "$RESTART_MODE" != 'restart' ]]; then
     printf '%s\n' \
-      'ERROR: --no-restart is only valid for set/set-many/unset/unset-many/copy/copy-many.' \
+      'ERROR: --no-restart is only valid for set/set-many/unset/unset-many/copy/copy-many/replace-key.' \
       >&2
 
     exit 2
@@ -299,6 +320,22 @@ if [[ "$ACTION" == 'set' ]]; then
 
     unset value confirm
   fi
+elif [[ "$ACTION" == 'replace-key' ]]; then
+  key="${KEYS[0]}"
+
+  IFS= read -r -s -p "Value for ${APP}:${key}: " value
+  printf '\n'
+  IFS= read -r -s -p 'Confirm value: ' confirm
+  printf '\n'
+
+  if [[ -z "$value" || "$value" != "$confirm" ]]; then
+    printf '%s\n' 'ERROR: empty or mismatched value. No changes were written.' >&2
+    exit 1
+  fi
+
+  export "MARCH_ENV_VALUE_0=$value"
+
+  unset value confirm
 elif [[ "$ACTION" == 'set-many' ]]; then
   declare -A seen=()
 
@@ -838,6 +875,58 @@ if (
   process.exit(
     exists ? 0 : 3
   );
+}
+
+if (action === 'replace-key') {
+  const [target, ...retired] = keys;
+  const before = { ...current.envVars };
+  const value = process.env.MARCH_ENV_VALUE_0;
+
+  delete process.env.MARCH_ENV_VALUE_0;
+
+  if (typeof value !== 'string' || value.length === 0) {
+    failSafe('VALUE_MISSING', 'replacement value was not supplied.');
+  }
+
+  if (Object.hasOwn(before, target)) {
+    failSafe('TARGET_ALREADY_PRESENT', 'replacement key already exists; no changes were written.');
+  }
+
+  if (!retired.some(key => Object.hasOwn(before, key))) {
+    failSafe('SOURCE_KEY_MISSING', 'none of the retired keys exist; no changes were written.');
+  }
+
+  const desired = Object.fromEntries([
+    ...Object.entries(before).filter(([key]) => !retired.includes(key)),
+    [target, value],
+  ]);
+
+  // Submit the complete application map once. No separate unset/set window.
+  setEnvironment(app, desired);
+
+  const verified = loadApplication(app);
+  const after = verified.envVars;
+
+  if (verified.username !== current.username ||
+      verified.version !== current.version ||
+      verified.domain !== current.domain) {
+    failSafe('APP_IDENTITY_CHANGED', 'application identity changed; stop and reconcile.');
+  }
+
+  verifyPreserved(before, after, new Set(keys));
+
+  if (Object.keys(after).length !== Object.keys(desired).length ||
+      !Object.hasOwn(after, target) || after[target] !== value ||
+      retired.some(key => Object.hasOwn(after, key))) {
+    failSafe('VERIFY_FAILED', 'replacement did not match the intended map; stop and reconcile.');
+  }
+
+  if (restartMode === 'restart') {
+    restartApplication(app);
+  }
+
+  console.log(`OK: ${app} replaced key configuration; verified; ${restartSuffix(restartMode)}`);
+  process.exit(0);
 }
 
 if (

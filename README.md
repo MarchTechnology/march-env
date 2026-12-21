@@ -12,6 +12,7 @@ CLI untuk mengelola **Environment Variables aplikasi Node.js di cPanel/CloudLinu
 - Menambah atau mengubah satu variable melalui hidden prompt atau value langsung pada command.
 - Menambah atau mengubah beberapa variable sekaligus.
 - Menghapus satu atau beberapa variable.
+- Mengganti satu atau beberapa key lama dengan satu key baru melalui hidden prompt dan satu write.
 - Menyalin satu atau beberapa variable antar aplikasi tanpa menampilkan nilainya.
 - Restart aplikasi secara eksplisit.
 - Opsi `--restart` dan `--no-restart`.
@@ -75,7 +76,7 @@ march-env --help
 Output versi saat ini:
 
 ```text
-march-env 0.1.0
+march-env 0.2.0
 ```
 
 Jika `~/.local/bin` belum ada di `PATH`:
@@ -199,7 +200,7 @@ MAJOR.MINOR.PATCH
 Versi saat ini:
 
 ```text
-0.1.0
+0.2.0
 ```
 
 Cek versi binary yang terpasang:
@@ -213,7 +214,7 @@ march-env version
 Ketiganya menghasilkan:
 
 ```text
-march-env 0.1.0
+march-env 0.2.0
 ```
 
 Aturan bump:
@@ -387,6 +388,20 @@ march-env unset-many \
   OLD_KEY_TWO \
   --no-restart
 ```
+
+### Mengganti konfigurasi key dalam satu write
+
+Untuk migrasi konfigurasi yang tidak boleh memiliki keadaan antara set dan unset:
+
+```bash
+march-env replace-key app NEW_KEY OLD_KEY OPTIONAL_OLD_KEY --no-restart
+```
+
+Masukkan value NEW_KEY dan konfirmasinya melalui hidden prompt. Perintah menolak nama key duplikat, input kosong/tidak cocok, NEW_KEY yang sudah tersedia, dan keadaan ketika tidak ada satu pun OLD_KEY. Key lama tambahan yang memang tidak tersedia boleh dicantumkan. Perintah membaca konfigurasi aplikasi, menghapus key lama dan menambahkan NEW_KEY ke satu map di memory, lalu menulis map itu sekali melalui Selector. Readback memeriksa identitas aplikasi, nilai NEW_KEY, absensi semua OLD_KEY, preservasi seluruh key lain dan jumlah key yang tepat. Bila verifikasi gagal, berhenti dan rekonsiliasi; jangan retry otomatis.
+
+Default khusus replace-key adalah --no-restart. --restart tersedia untuk restart eksplisit setelah readback sukses. Satu write bukan jaminan transaksi antara Git checkout dan konfigurasi maupun jaminan CloudLinux tidak memicu restart otomatis. Pastikan restart marker dan perilaku aktual Selector, serialisasikan perubahan konfigurasi, dan siapkan konfigurasi/rilis pemulihan sebelumnya. Jangan menulis secret sebagai argument perintah; value tetap terbaca oleh pihak berwenang yang memiliki akses konfigurasi server, dan batasan keamanan Selector di bawah tetap berlaku.
+
+Qualification menggunakan fixture Selector terisolasi (`node --test scripts/replace-key.test.cjs`), bukan kredensial atau aplikasi nyata. Lakukan pengujian produksi hanya untuk migrasi yang disetujui.
 
 ### Copy antar aplikasi
 
@@ -569,6 +584,7 @@ march-env set-many <app> <KEY> [KEY ...] [--restart|--no-restart]
 march-env unset <app> <KEY> [--restart|--no-restart]
 
 march-env unset-many <app> <KEY> [KEY ...] [--restart|--no-restart]
+march-env replace-key <app> <NEW_KEY> <OLD_KEY> [OLD_KEY ...] [--restart|--no-restart]
 
 march-env copy <source-app> <target-app> <KEY> [--restart|--no-restart]
 
@@ -577,7 +593,7 @@ march-env copy-many <source-app> <target-app> <KEY> [KEY ...] [--restart|--no-re
 march-env restart <app>
 ```
 
-Default restart policy untuk operasi write adalah:
+Default restart policy untuk operasi write kecuali replace-key adalah:
 
 ```text
 --restart

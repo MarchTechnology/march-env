@@ -1,5 +1,14 @@
 # MILESTONE
 
+## 0.2.0 — One-write key replacement candidate
+
+Status: **isolated qualification PASS; production adoption pending**
+
+- [x] Backward-compatible replace-key command with hidden confirmation, one environment-map write, strict readback and default no explicit restart.
+- [x] Reject missing old keys, existing new key, malformed/duplicate keys, empty/mismatched input.
+- [x] Six focused synthetic Selector tests, including no restart on write/readback failure, pass; version acceptance and Bash syntax pass.
+- [ ] Verify actual installed Selector behavior, coordinated app release/configuration replacement and one restart during the authorized application-specific rollout. No live configuration was changed for tool qualification.
+
 ## 0.1.0 — Public Distribution
 
 Status: **COMPLETE**
