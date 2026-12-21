@@ -2,12 +2,13 @@
 
 ## 0.2.0 — Secure scrypt verifier rotation
 
-Status: **source qualification PASS; live adoption pending**.
+Status: **source qualification and user-scoped installation PASS**.
 
 - [x] Backward-compatible rotate-scrypt command: hidden confirmation, private stdin derivation, fresh salt, existing verifier guard and strict readback.
 - [x] Six isolated synthetic Selector tests pass, covering scrypt compatibility, input and config guards, one write, explicit restart control, no plaintext or verifier output, and no restart after write/readback failure.
 - [x] Bash syntax and changed version acceptance pass.
-- [ ] Qualify live installation and actual rotation only when required and separately authorized. No live secret was changed solely to test the command. Previously accepted CLI paths are unchanged.
+- [x] Verified user-scoped update from 0.1.0 on CloudLinux with Node.js 24. The installed executable matches the v0.2.0 source commit and SHA-256. The prior executable is available in private recovery and the installed help lists `rotate-scrypt`.
+- Actual password rotation was outside the installation check. The application environment and restart marker matched the baseline after installation.
 - The earlier unmerged replace-key v0.2.0 candidate is superseded for Dialysate Monitor; this implementation retains the scrypt verifier.
 
 ## 0.1.0 — Public Distribution

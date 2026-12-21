@@ -79,6 +79,10 @@ Output versi saat ini:
 march-env 0.2.0
 ```
 
+Rilis v0.2.0 terikat ke [commit 33f4dd0](https://github.com/MarchTechnology/march-env/commit/33f4dd070c024c3d28bf2651480c33200a668ca4).
+SHA-256 executable `5496e855a8a91d473df4a73c6ff29554001c996fcde7265933de14a045f9d35c`.
+Pembaruan pada instalasi user-scoped CloudLinux lulus pemeriksaan versi, SHA-256, dan keberadaan `rotate-scrypt` pada bantuan. Executable sebelumnya tersimpan di pemulihan privat. Pemeriksaan instalasi selesai tanpa rotasi password atau restart aplikasi.
+
 Jika `~/.local/bin` belum ada di `PATH`:
 
 ```bash
